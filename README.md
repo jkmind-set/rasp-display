@@ -70,3 +70,17 @@ Copy `config.example.json` to `config.json` (created automatically by `pi/instal
 - **Smart Home**:
   - **Home Assistant**: set `smarthome.home_assistant_url` (e.g. `http://homeassistant.local:8123`), `smarthome.home_assistant_token` (or `HA_TOKEN` env var), and set a device's `"type": "home_assistant"` with `"entity_id": "light.living_room"`.
   - **HTTP Webhooks**: set `"type": "webhook"`, `"webhook_on"`, and `"webhook_off"` URLs.
+
+---
+
+## PiScreen 3.5" SPI Display & Touch Notes
+
+Tested on Raspberry Pi 5 (Debian Bookworm / Xorg) with a 480×320 SPI touchscreen (`dtoverlay=piscreen,speed=18000000,drm` + `ADS7846` touch controller on `spi0.1`):
+
+- **Touch calibration (inverted Y-axis):** Copy the included Xorg `libinput` calibration file and reboot (or apply live with `xinput`):
+  ```bash
+  sudo cp ~/rasp-display/pi/99-touch-calibration.conf /etc/X11/xorg.conf.d/99-touch-calibration.conf
+  ```
+  See comments inside `pi/99-touch-calibration.conf` for alternative `TransformationMatrix` values (invert X, invert X+Y, 90° CW/CCW).
+- **Firefox Kiosk on 16-bit Xorg:** SPI DRM displays commonly run Xorg at `Depth 16` (RGB565), where modern Chromium renders a blank white window. `pi/kiosk.sh` automatically launches `firefox` / `firefox-esr` with `--kiosk` and `MOZ_USE_XINPUT2=1`.
+- **Keep `ken_burns` disabled on SPI displays:** Because the LCD (`spi0.0`) and `ADS7846` touchscreen (`spi0.1`) share the `spi0` bus, continuous 60fps CSS zoom animations saturate SPI DMA and stall Xorg input. `ken_burns` defaults to `false` for crisp, low-CPU responsiveness.
