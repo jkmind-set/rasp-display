@@ -1,0 +1,22 @@
+[project]
+name = "rasp-display"
+version = "0.1.0"
+description = "Touchscreen photo frame, info dashboard, and smart home control panel for Raspberry Pi 5 (480x320)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.30.0,<1.0.0",
+    "pillow>=10.4.0,<12.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "pydantic>=2.8.0,<3.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0,<9.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+

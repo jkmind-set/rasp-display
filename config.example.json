@@ -1,0 +1,93 @@
+{
+  "display": {
+    "width": 480,
+    "height": 320,
+    "brightness": 100,
+    "night_mode": {
+      "enabled": true,
+      "start_hour": 22,
+      "end_hour": 7,
+      "brightness": 35
+    },
+    "idle_return_seconds": 120
+  },
+  "photos": {
+    "directory": "~/Pictures/frame",
+    "rclone_remote": "gdrive:PhotoFrame",
+    "interval_seconds": 10,
+    "shuffle": true,
+    "fit_mode": "cover",
+    "show_overlay": true,
+    "ken_burns": false
+  },
+  "weather": {
+    "location_name": "Singapore",
+    "latitude": 1.3521,
+    "longitude": 103.8198,
+    "units": "celsius"
+  },
+  "feeds": [
+    {
+      "name": "BBC World",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
+    },
+    {
+      "name": "Hacker News",
+      "url": "https://hnrss.org/frontpage?count=8"
+    }
+  ],
+  "smarthome": {
+    "home_assistant_url": "",
+    "home_assistant_token": "",
+    "devices": [
+      {
+        "id": "living_lights",
+        "name": "Living Room",
+        "icon": "bulb",
+        "type": "demo",
+        "state": true,
+        "subtitle": "Warm 80%"
+      },
+      {
+        "id": "desk_lamp",
+        "name": "Desk Lamp",
+        "icon": "lamp",
+        "type": "demo",
+        "state": false,
+        "subtitle": "Off"
+      },
+      {
+        "id": "ceiling_fan",
+        "name": "Ceiling Fan",
+        "icon": "fan",
+        "type": "demo",
+        "state": true,
+        "subtitle": "Medium"
+      },
+      {
+        "id": "aircon",
+        "name": "Aircon",
+        "icon": "snowflake",
+        "type": "demo",
+        "state": false,
+        "subtitle": "24°C"
+      },
+      {
+        "id": "speaker",
+        "name": "Speaker",
+        "icon": "music",
+        "type": "demo",
+        "state": false,
+        "subtitle": "Idle"
+      },
+      {
+        "id": "night_scene",
+        "name": "Good Night",
+        "icon": "moon",
+        "type": "demo",
+        "state": false,
+        "subtitle": "Scene"
+      }
+    ]
+  }
+}

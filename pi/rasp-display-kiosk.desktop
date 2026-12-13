@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=rasp-display Kiosk
+Comment=Fullscreen 480x320 Photo Frame, Dashboard, and Smart Home UI
+Exec=__APP_DIR__/pi/kiosk.sh
+Terminal=false
+X-GNOME-Autostart-enabled=true

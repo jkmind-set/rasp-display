@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=480, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>rasp-display</title>
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <!-- Desktop-only preview toolbar (automatically hidden on 480x320 Pi screen) -->
+  <div id="preview-bar" class="preview-bar" aria-label="Desktop preview controls">
+    <span class="preview-title">rasp-display · 480×320 Touch Preview</span>
+    <div class="preview-zoom">
+      <button type="button" data-zoom="1" class="active">1×</button>
+      <button type="button" data-zoom="1.5">1.5×</button>
+      <button type="button" data-zoom="2">2×</button>
+    </div>
+  </div>
+
+  <!-- Exact 480x320 display viewport -->
+  <main id="display-shell" class="display-shell" role="application" aria-label="Raspberry Pi Touch Display">
+    <div id="view-photos" class="view view-photos active"></div>
+    <div id="view-dashboard" class="view view-dashboard"></div>
+    <div id="view-smarthome" class="view view-smarthome"></div>
+    <div id="view-settings" class="view view-settings"></div>
+
+    <!-- Bottom touch navigation dock (48px tall) -->
+    <nav id="nav-dock" class="nav-dock" aria-label="Display Modes">
+      <button type="button" class="nav-btn active" data-mode="photos" aria-label="Photos">
+        <span class="nav-icon" data-icon="image"></span>
+        <span class="nav-label">Photos</span>
+      </button>
+      <button type="button" class="nav-btn" data-mode="dashboard" aria-label="Dashboard">
+        <span class="nav-icon" data-icon="grid"></span>
+        <span class="nav-label">Info</span>
+      </button>
+      <button type="button" class="nav-btn" data-mode="smarthome" aria-label="Smart Home">
+        <span class="nav-icon" data-icon="home"></span>
+        <span class="nav-label">Home</span>
+      </button>
+      <button type="button" class="nav-btn" data-mode="settings" aria-label="Settings">
+        <span class="nav-icon" data-icon="sliders"></span>
+        <span class="nav-label">Settings</span>
+      </button>
+    </nav>
+
+    <!-- Toast banner -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Software brightness dimmer (for DSI screens without /sys/class/backlight) -->
+    <div id="dim-overlay" class="dim-overlay"></div>
+  </main>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
