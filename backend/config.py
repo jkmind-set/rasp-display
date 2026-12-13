@@ -79,6 +79,7 @@ class TrackMateConfig(BaseModel):
     base_url: str = "http://192.168.1.230:8090"
     api_token: str = ""
     poll_interval_seconds: float = Field(default=1.5, ge=0.5, le=10.0)
+    wake_mode: str = Field(default="online", pattern="^(online|moving)$")
     auto_wake_on_move: bool = True
     auto_return_seconds: int = Field(default=30, ge=0, le=600)
     demo_mode: bool = False

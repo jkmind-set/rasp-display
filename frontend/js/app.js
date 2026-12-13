@@ -23,14 +23,16 @@ document.querySelectorAll(".nav-icon[data-icon]").forEach((el) => {
 let settings = {
   display: { brightness: 100, night_mode: { enabled: true, start_hour: 22, end_hour: 7, brightness: 35 }, idle_return_seconds: 120 },
   photos: { interval_seconds: 10, shuffle: true, fit_mode: "cover", show_overlay: true, ken_burns: false },
-  trackmate: { enabled: true, poll_interval_seconds: 1.5, auto_wake_on_move: true, auto_return_seconds: 30, demo_mode: false },
+  trackmate: { enabled: true, poll_interval_seconds: 1.5, wake_mode: "online", auto_wake_on_move: true, auto_return_seconds: 30, demo_mode: false },
 };
 let activeMode = "photos";
 let toastTimer = null;
 let lastInteraction = Date.now();
 let lastTmStatus = null;
+let wasTmOnline = false;
 let wasTmMoving = false;
 let wasTmLowBatt = false;
+let tmOfflineSince = null;
 let tmPollTimer = null;
 
 function showToast(msg) {
@@ -144,22 +146,35 @@ async function pollTrackMate(force = false) {
     views.photos.onTrackMateStatus?.(st);
     views.trackmate.onStatusUpdate?.(st);
 
-    const isMoving = Boolean(st.online && st.moving);
-    const isLowBatt = Boolean(st.online && st.low_battery);
+    const isOnline = Boolean(st.online);
+    const isMoving = Boolean(isOnline && st.moving);
+    const isLowBatt = Boolean(isOnline && st.low_battery);
+    const wakeMode = tmCfg.wake_mode || "online";
+
+    if (isOnline) {
+      tmOfflineSince = null;
+    } else if (tmOfflineSince === null) {
+      tmOfflineSince = Date.now();
+    }
 
     // Keep display awake while TrackMate is actively moving
     if (activeMode === "trackmate" && isMoving) {
       lastInteraction = Date.now();
     }
 
-    // Idea 3 + 4 Auto-Wake: switch from Photo Frame to Expressive Robot Face when motion starts
+    // Auto-Wake:
+    // - wake_mode === "online": take over to Robot Face whenever TrackMate comes online (incl. boot)
+    // - wake_mode === "moving" (or if user manually switched to Photos while online): wake on motion/low-battery
     const autoWake = tmCfg.auto_wake_on_move !== false;
     if (autoWake && activeMode === "photos") {
-      if ((isMoving && !wasTmMoving) || (isLowBatt && !wasTmLowBatt)) {
+      const wakeOnOnline = wakeMode === "online" && isOnline && !wasTmOnline;
+      const wakeOnEvent = (isMoving && !wasTmMoving) || (isLowBatt && !wasTmLowBatt);
+      if (wakeOnOnline || wakeOnEvent) {
         switchMode("trackmate", { subView: "face" });
       }
     }
 
+    wasTmOnline = isOnline;
     wasTmMoving = isMoving;
     wasTmLowBatt = isLowBatt;
   } catch {
@@ -182,14 +197,34 @@ function scheduleTrackMatePoll() {
 // Periodic brightness/night-mode + idle return check
 setInterval(() => {
   applyBrightness();
+  const tmCfg = settings.trackmate || {};
+  const wakeMode = tmCfg.wake_mode || "online";
+  const tmOnline = Boolean(lastTmStatus?.online);
+
   if (activeMode === "trackmate") {
-    // Stay on TrackMate while moving; auto-return cleanly to Photo Frame once settled
-    if (lastTmStatus?.online && lastTmStatus?.moving) {
-      lastInteraction = Date.now();
+    if (tmOnline) {
+      // Stay on Robot Face while moving; in "online" priority mode, return from Rooms/Map -> Face after idle
+      if (lastTmStatus?.moving) {
+        lastInteraction = Date.now();
+        return;
+      }
+      const retSec = tmCfg.auto_return_seconds ?? 30;
+      if (wakeMode === "online") {
+        if (retSec > 0 && views.trackmate.getSubView?.() !== "face" && (Date.now() - lastInteraction) / 1000 >= retSec) {
+          views.trackmate.showFace?.();
+        }
+        return;
+      }
+      if (retSec > 0 && (Date.now() - lastInteraction) / 1000 >= retSec) {
+        switchMode("photos");
+      }
       return;
     }
-    const retSec = settings.trackmate?.auto_return_seconds ?? 30;
-    if (retSec > 0 && (Date.now() - lastInteraction) / 1000 >= retSec) {
+
+    // TrackMate is offline: return smoothly to Photo Frame once offline & idle for >= 10s
+    const offlineSec = tmOfflineSince ? (Date.now() - tmOfflineSince) / 1000 : 0;
+    const idleSec = (Date.now() - lastInteraction) / 1000;
+    if (offlineSec >= 10 && idleSec >= 10) {
       switchMode("photos");
     }
     return;
@@ -198,7 +233,11 @@ setInterval(() => {
   const idleSec = settings.display?.idle_return_seconds ?? 120;
   if (idleSec > 0 && activeMode !== "photos") {
     if ((Date.now() - lastInteraction) / 1000 >= idleSec) {
-      switchMode("photos");
+      if (wakeMode === "online" && tmOnline) {
+        switchMode("trackmate", { subView: "face" });
+      } else {
+        switchMode("photos");
+      }
     }
   }
 }, 3000);

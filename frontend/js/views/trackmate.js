@@ -601,5 +601,8 @@ export function createTrackMateView(container, ctx) {
     showFace() {
       setSubView("face");
     },
+    getSubView() {
+      return subView;
+    },
   };
 }
