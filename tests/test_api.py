@@ -39,7 +39,7 @@ def _setup_isolated_store(tmp_path: Path) -> tuple[ConfigStore, Path]:
     smarthome_router.config_store = store
     smarthome_router.smarthome_service = SmartHomeService(store)
     trackmate_router.config_store = store
-    trackmate_router.trackmate_service = TrackMateService(store)
+    trackmate_router.trackmate_service = TrackMateService(store, cache_path=tmp_path / "trackmate_meta.json")
     return store, photo_dir
 
 
@@ -186,3 +186,26 @@ def test_trackmate_demo_flow_and_map(tmp_path: Path) -> None:
 
     # TrackMate JS view asset is served
     assert client.get("/js/views/trackmate.js").status_code == 200
+
+
+def test_trackmate_cached_rooms_sync_to_demo(tmp_path: Path) -> None:
+    store, _ = _setup_isolated_store(tmp_path)
+    cache_file = tmp_path / "trackmate_meta.json"
+    svc = TrackMateService(store, cache_path=cache_file)
+
+    # Simulate receiving updated rooms/map_meta from live TrackMate
+    custom_rooms = [
+        {"id": "lounge", "name": "Lounge", "x": 1.0, "y": 1.0, "yaw": 0.0, "description": "Main lounge"},
+        {"id": "balcony", "name": "Balcony", "x": -1.5, "y": 2.0, "yaw": 0.0, "description": "South balcony"},
+    ]
+    custom_meta = {"width": 120, "height": 100, "resolution": 0.05, "origin_x": -3.0, "origin_y": -2.5}
+    svc._persist_meta(rooms=custom_rooms, aliases={"main": "lounge"}, map_meta=custom_meta)
+    assert cache_file.exists()
+
+    # Reload service from disk and verify Demo Mode uses the synced live rooms (no drift)
+    svc2 = TrackMateService(store, cache_path=cache_file)
+    svc2.set_demo(True)
+    res = svc2._demo.go_to_room("balcony")
+    assert res["room"] == "balcony"
+    assert svc2._demo.map_meta["width"] == 120
+    assert svc2._demo.map_png().startswith(b"\x89PNG\r\n\x1a\n")

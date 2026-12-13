@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
 from PIL import Image, ImageDraw
 
-from backend.config import ConfigStore
+from backend.config import CACHE_DIR, ConfigStore
 
-DEFAULT_ROOMS: list[dict[str, Any]] = [
+# Minimal bootstrap fallback used only before TrackMate has ever been reached live.
+FALLBACK_ROOMS: list[dict[str, Any]] = [
     {"id": "hallway", "name": "Hallway", "x": 0.0, "y": 0.0, "yaw": 0.0, "description": "Central hallway"},
     {"id": "bedroom", "name": "Bedroom", "x": 0.1, "y": 3.2, "yaw": 0.0, "description": "North bedroom"},
     {"id": "study", "name": "Study", "x": 2.0, "y": 0.6, "yaw": 0.0, "description": "East study"},
@@ -21,23 +24,13 @@ DEFAULT_ROOMS: list[dict[str, Any]] = [
     {"id": "kitchen", "name": "Kitchen", "x": -2.8, "y": -2.2, "yaw": 0.0, "description": "West kitchen"},
 ]
 
-DEFAULT_MAP_META: dict[str, Any] = {
+FALLBACK_MAP_META: dict[str, Any] = {
     "width": 196,
     "height": 193,
     "resolution": 0.05,
     "origin_x": -4.41,
     "origin_y": -5.38,
 }
-
-# Room-to-room schematic corridors for Demo Mode map rendering
-_DEMO_CORRIDORS = [
-    ("hallway", "bedroom"),
-    ("hallway", "study"),
-    ("hallway", "hall"),
-    ("hall", "portico"),
-    ("hall", "kitchen"),
-    ("portico", "kitchen"),
-]
 
 
 def _world_to_px(x: float, y: float, meta: dict[str, Any]) -> tuple[int, int]:
@@ -46,35 +39,39 @@ def _world_to_px(x: float, y: float, meta: dict[str, Any]) -> tuple[int, int]:
     return px, py
 
 
-def _render_demo_map_png() -> bytes:
-    """Render a clean dark-theme schematic of the house floorplan for Demo Mode."""
-    w, h = DEFAULT_MAP_META["width"], DEFAULT_MAP_META["height"]
+def _render_demo_map_png(rooms: list[dict[str, Any]], meta: dict[str, Any]) -> bytes:
+    """Render a dark-theme schematic floorplan dynamically from cached rooms & map_meta."""
+    w = max(32, int(meta.get("width", 196)))
+    h = max(32, int(meta.get("height", 193)))
     img = Image.new("RGB", (w, h), (9, 12, 18))
     draw = ImageDraw.Draw(img)
 
-    room_map = {r["id"]: r for r in DEFAULT_ROOMS}
+    # Connect each room to its nearest neighbor to form a clean schematic corridor graph
+    edges: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    if len(rooms) >= 2:
+        for i, a in enumerate(rooms):
+            nearest = min(
+                (b for j, b in enumerate(rooms) if j != i),
+                key=lambda b: math.hypot(a["x"] - b["x"], a["y"] - b["y"]),
+            )
+            edges.append((a, nearest))
 
-    # Draw corridors first (outer walls then floor)
-    for a_id, b_id in _DEMO_CORRIDORS:
-        a, b = room_map[a_id], room_map[b_id]
-        p1 = _world_to_px(a["x"], a["y"], DEFAULT_MAP_META)
-        p2 = _world_to_px(b["x"], b["y"], DEFAULT_MAP_META)
+    for a, b in edges:
+        p1 = _world_to_px(a["x"], a["y"], meta)
+        p2 = _world_to_px(b["x"], b["y"], meta)
         draw.line([p1, p2], fill=(100, 116, 139), width=22)
 
-    # Room boxes (walls)
-    for r in DEFAULT_ROOMS:
-        cx, cy = _world_to_px(r["x"], r["y"], DEFAULT_MAP_META)
+    for r in rooms:
+        cx, cy = _world_to_px(r["x"], r["y"], meta)
         draw.rounded_rectangle((cx - 24, cy - 18, cx + 24, cy + 18), radius=6, fill=(100, 116, 139))
 
-    # Inner floor overlay
-    for a_id, b_id in _DEMO_CORRIDORS:
-        a, b = room_map[a_id], room_map[b_id]
-        p1 = _world_to_px(a["x"], a["y"], DEFAULT_MAP_META)
-        p2 = _world_to_px(b["x"], b["y"], DEFAULT_MAP_META)
+    for a, b in edges:
+        p1 = _world_to_px(a["x"], a["y"], meta)
+        p2 = _world_to_px(b["x"], b["y"], meta)
         draw.line([p1, p2], fill=(30, 41, 59), width=16)
 
-    for r in DEFAULT_ROOMS:
-        cx, cy = _world_to_px(r["x"], r["y"], DEFAULT_MAP_META)
+    for r in rooms:
+        cx, cy = _world_to_px(r["x"], r["y"], meta)
         draw.rounded_rectangle((cx - 21, cy - 15, cx + 21, cy + 15), radius=4, fill=(30, 41, 59))
 
     buf = io.BytesIO()
@@ -85,10 +82,13 @@ def _render_demo_map_png() -> bytes:
 class _DemoSimulator:
     """Interactive TrackMate state machine for testing without the live robot."""
 
-    def __init__(self) -> None:
-        self.rooms = {r["id"]: r for r in DEFAULT_ROOMS}
-        self.x = 2.0  # Start parked in study
-        self.y = 0.6
+    def __init__(self, rooms: list[dict[str, Any]], map_meta: dict[str, Any]) -> None:
+        self.rooms_list: list[dict[str, Any]] = list(rooms)
+        self.rooms: dict[str, dict[str, Any]] = {r["id"]: r for r in self.rooms_list}
+        self.map_meta: dict[str, Any] = dict(map_meta)
+        start = self.rooms.get("study") or (self.rooms_list[0] if self.rooms_list else {"x": 0.0, "y": 0.0})
+        self.x = float(start["x"])
+        self.y = float(start["y"])
         self.yaw = 0.0
         self.linear_x = 0.0
         self.angular_z = 0.0
@@ -102,6 +102,21 @@ class _DemoSimulator:
         self._last_tick = time.monotonic()
         self._state_changed_at = self._last_tick
         self._demo_map_png: bytes | None = None
+
+    def sync_metadata(self, rooms: list[dict[str, Any]] | None, map_meta: dict[str, Any] | None) -> None:
+        changed = False
+        if rooms:
+            self.rooms_list = list(rooms)
+            self.rooms = {r["id"]: r for r in self.rooms_list}
+            if self.target_room and self.target_room not in self.rooms:
+                self.target_room = None
+                self.nav_state = "idle"
+            changed = True
+        if map_meta and {"width", "height", "resolution", "origin_x", "origin_y"}.issubset(map_meta.keys()):
+            self.map_meta = dict(map_meta)
+            changed = True
+        if changed:
+            self._demo_map_png = None
 
     def _nearest_room(self) -> tuple[str, float]:
         best_id = "study"
@@ -301,13 +316,13 @@ class _DemoSimulator:
             "exploring": self.exploring,
             "mood": mood,
             "status_text": status_text,
-            "map_meta": DEFAULT_MAP_META,
+            "map_meta": self.map_meta,
             "timestamp": time.time(),
         }
 
     def map_png(self) -> bytes:
         if self._demo_map_png is None:
-            self._demo_map_png = _render_demo_map_png()
+            self._demo_map_png = _render_demo_map_png(self.rooms_list, self.map_meta)
         return self._demo_map_png
 
 
@@ -316,15 +331,57 @@ class TrackMateService:
 
     OFFLINE_BACKOFF_SEC = 5.0
 
-    def __init__(self, store: ConfigStore) -> None:
+    def __init__(self, store: ConfigStore, cache_path: Path | None = None) -> None:
         self.store = store
-        self._demo = _DemoSimulator()
+        self._meta_cache_path = cache_path or (CACHE_DIR / "trackmate_meta.json")
+        cached = self._load_cached_meta()
+        self._cached_rooms: dict[str, Any] = cached
+        self._demo = _DemoSimulator(cached["rooms"], cached["map_meta"])
         self._demo_override: bool | None = None
         self._cached_status: dict[str, Any] | None = None
         self._cached_at: float = 0.0
         self._last_online: bool = False
-        self._cached_rooms: dict[str, Any] | None = None
         self._cached_map_png: bytes | None = None
+
+    def _load_cached_meta(self) -> dict[str, Any]:
+        if self._meta_cache_path.exists():
+            try:
+                raw = json.loads(self._meta_cache_path.read_text(encoding="utf-8"))
+                if isinstance(raw.get("rooms"), list) and raw["rooms"] and isinstance(raw.get("map_meta"), dict):
+                    return {
+                        "rooms": raw["rooms"],
+                        "aliases": raw.get("aliases", {}),
+                        "map_meta": raw["map_meta"],
+                    }
+            except Exception:
+                pass
+        return {
+            "rooms": list(FALLBACK_ROOMS),
+            "aliases": {"home": "hallway"},
+            "map_meta": dict(FALLBACK_MAP_META),
+        }
+
+    def _persist_meta(self, rooms: list[dict[str, Any]] | None = None, aliases: dict[str, str] | None = None, map_meta: dict[str, Any] | None = None) -> None:
+        updated = False
+        if rooms:
+            self._cached_rooms["rooms"] = rooms
+            updated = True
+        if aliases is not None:
+            self._cached_rooms["aliases"] = aliases
+            updated = True
+        if map_meta and {"width", "height", "resolution", "origin_x", "origin_y"}.issubset(map_meta.keys()):
+            self._cached_rooms["map_meta"] = map_meta
+            updated = True
+        if not updated:
+            return
+        self._demo.sync_metadata(self._cached_rooms["rooms"], self._cached_rooms["map_meta"])
+        try:
+            self._meta_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._meta_cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._cached_rooms, indent=2), encoding="utf-8")
+            tmp.replace(self._meta_cache_path)
+        except Exception:
+            pass
 
     def is_demo_active(self) -> bool:
         if self._demo_override is not None:
@@ -361,7 +418,7 @@ class TrackMateService:
             "exploring": False,
             "mood": "offline",
             "status_text": "TrackMate is offline",
-            "map_meta": DEFAULT_MAP_META,
+            "map_meta": self._cached_rooms["map_meta"],
             "timestamp": time.time(),
         }
 
@@ -392,6 +449,8 @@ class TrackMateService:
                 payload = resp.json()
                 payload["online"] = True
                 payload["demo"] = False
+                if isinstance(payload.get("map_meta"), dict):
+                    self._persist_meta(map_meta=payload["map_meta"])
                 self._cached_status = payload
                 self._cached_at = now
                 self._last_online = True
@@ -405,7 +464,12 @@ class TrackMateService:
 
     async def get_rooms(self) -> dict[str, Any]:
         if self.is_demo_active():
-            return {"rooms": DEFAULT_ROOMS, "aliases": {"home": "hallway"}, "map_meta": DEFAULT_MAP_META, "demo": True}
+            return {
+                "rooms": self._cached_rooms["rooms"],
+                "aliases": self._cached_rooms["aliases"],
+                "map_meta": self._cached_rooms["map_meta"],
+                "demo": True,
+            }
 
         cfg = self.store.get().trackmate
         base = cfg.base_url.rstrip("/")
@@ -415,14 +479,16 @@ class TrackMateService:
                     resp = await client.get(f"{base}/api/rooms")
                     if resp.status_code == 200:
                         data = resp.json()
-                        self._cached_rooms = data
+                        self._persist_meta(
+                            rooms=data.get("rooms"),
+                            aliases=data.get("aliases"),
+                            map_meta=data.get("map_meta"),
+                        )
                         return data
             except Exception:
                 pass
 
-        if self._cached_rooms is not None:
-            return self._cached_rooms
-        return {"rooms": DEFAULT_ROOMS, "aliases": {"home": "hallway"}, "map_meta": DEFAULT_MAP_META}
+        return dict(self._cached_rooms)
 
     async def get_map_png(self) -> bytes:
         if self.is_demo_active():
