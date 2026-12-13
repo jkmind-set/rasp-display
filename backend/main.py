@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import BASE_DIR
-from backend.routers import dashboard, photos, settings, smarthome
+from backend.routers import dashboard, photos, settings, smarthome, trackmate
 
 FRONTEND_DIR = BASE_DIR / "frontend"
 
@@ -18,6 +18,7 @@ app = FastAPI(title="rasp-display", version="0.1.0")
 app.include_router(photos.router)
 app.include_router(dashboard.router)
 app.include_router(smarthome.router)
+app.include_router(trackmate.router)
 app.include_router(settings.router)
 
 

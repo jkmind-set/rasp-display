@@ -74,12 +74,22 @@ class SmartHomeConfig(BaseModel):
     devices: list[SmartHomeDeviceConfig] = Field(default_factory=list)
 
 
+class TrackMateConfig(BaseModel):
+    enabled: bool = True
+    base_url: str = "http://192.168.1.230:8090"
+    poll_interval_seconds: float = Field(default=1.5, ge=0.5, le=10.0)
+    auto_wake_on_move: bool = True
+    auto_return_seconds: int = Field(default=30, ge=0, le=600)
+    demo_mode: bool = False
+
+
 class AppConfig(BaseModel):
     display: DisplayConfig = Field(default_factory=DisplayConfig)
     photos: PhotosConfig = Field(default_factory=PhotosConfig)
     weather: WeatherConfig = Field(default_factory=WeatherConfig)
     feeds: list[FeedItemConfig] = Field(default_factory=list)
     smarthome: SmartHomeConfig = Field(default_factory=SmartHomeConfig)
+    trackmate: TrackMateConfig = Field(default_factory=TrackMateConfig)
 
 
 class ConfigStore:
@@ -109,6 +119,12 @@ class ConfigStore:
         ha_token = os.environ.get("HA_TOKEN")
         if ha_token:
             cfg.smarthome.home_assistant_token = ha_token
+        tm_url = os.environ.get("TRACKMATE_URL")
+        if tm_url:
+            cfg.trackmate.base_url = tm_url
+        tm_demo = os.environ.get("TRACKMATE_DEMO")
+        if tm_demo is not None:
+            cfg.trackmate.demo_mode = tm_demo.strip().lower() in ("1", "true", "yes", "on")
 
         return cfg
 
@@ -117,12 +133,14 @@ class ConfigStore:
             return self._config.model_copy(deep=True)
 
     def resolve_photo_dir(self) -> Path:
-        """Return configured photo directory, falling back to sample_photos on desktop dev."""
+        """Return configured photo directory, falling back to sample_photos on desktop/WSL dev."""
         with self._lock:
             configured = Path(self._config.photos.directory).expanduser()
+            is_demo = self._config.trackmate.demo_mode
         if configured.exists() and configured.is_dir():
             return configured
-        if platform.system() != "Linux" and SAMPLE_PHOTOS_DIR.exists():
+        is_wsl = "microsoft" in platform.release().lower()
+        if (platform.system() != "Linux" or is_wsl or is_demo) and SAMPLE_PHOTOS_DIR.exists():
             return SAMPLE_PHOTOS_DIR
         return configured
 

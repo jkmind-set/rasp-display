@@ -6,6 +6,7 @@ import { createDashboardView } from "./views/dashboard.js";
 import { createPhotosView } from "./views/photos.js";
 import { createSettingsView } from "./views/settings.js";
 import { createSmartHomeView } from "./views/smarthome.js";
+import { createTrackMateView } from "./views/trackmate.js";
 
 const shell = document.getElementById("display-shell");
 const navDock = document.getElementById("nav-dock");
@@ -22,10 +23,15 @@ document.querySelectorAll(".nav-icon[data-icon]").forEach((el) => {
 let settings = {
   display: { brightness: 100, night_mode: { enabled: true, start_hour: 22, end_hour: 7, brightness: 35 }, idle_return_seconds: 120 },
   photos: { interval_seconds: 10, shuffle: true, fit_mode: "cover", show_overlay: true, ken_burns: false },
+  trackmate: { enabled: true, poll_interval_seconds: 1.5, auto_wake_on_move: true, auto_return_seconds: 30, demo_mode: false },
 };
 let activeMode = "photos";
 let toastTimer = null;
 let lastInteraction = Date.now();
+let lastTmStatus = null;
+let wasTmMoving = false;
+let wasTmLowBatt = false;
+let tmPollTimer = null;
 
 function showToast(msg) {
   toastEl.textContent = msg;
@@ -66,25 +72,29 @@ const ctx = {
   },
   applyBrightnessPreview: (pct) => applyBrightness(pct),
   getMode: () => activeMode,
+  switchMode: (mode, opts) => switchMode(mode, opts),
+  refreshTrackMateNow: () => pollTrackMate(true),
   setDockVisible,
   showToast,
 };
 
 views.photos = createPhotosView(document.getElementById("view-photos"), ctx);
 views.dashboard = createDashboardView(document.getElementById("view-dashboard"), ctx);
+views.trackmate = createTrackMateView(document.getElementById("view-trackmate"), ctx);
 views.smarthome = createSmartHomeView(document.getElementById("view-smarthome"), ctx);
 views.settings = createSettingsView(document.getElementById("view-settings"), ctx);
 
-function switchMode(mode) {
+function switchMode(mode, opts = {}) {
   if (!views[mode]) return;
   activeMode = mode;
+  lastInteraction = Date.now();
   document.querySelectorAll(".view").forEach((el) => {
     el.classList.toggle("active", el.id === `view-${mode}`);
   });
   navButtons.forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
-  views[mode].onEnter?.();
+  views[mode].onEnter?.(opts);
 }
 
 navButtons.forEach((btn) => {
@@ -123,16 +133,75 @@ zoomButtons.forEach((btn) => {
 window.addEventListener("resize", updatePreviewMode);
 updatePreviewMode();
 
+// TrackMate background telemetry poll + Auto-Wake coordinator (SPI-safe low frequency)
+async function pollTrackMate(force = false) {
+  const tmCfg = settings.trackmate || {};
+  if (tmCfg.enabled === false) return;
+
+  try {
+    const st = await api.getTrackMateStatus(force);
+    lastTmStatus = st;
+    views.photos.onTrackMateStatus?.(st);
+    views.trackmate.onStatusUpdate?.(st);
+
+    const isMoving = Boolean(st.online && st.moving);
+    const isLowBatt = Boolean(st.online && st.low_battery);
+
+    // Keep display awake while TrackMate is actively moving
+    if (activeMode === "trackmate" && isMoving) {
+      lastInteraction = Date.now();
+    }
+
+    // Idea 3 + 4 Auto-Wake: switch from Photo Frame to Expressive Robot Face when motion starts
+    const autoWake = tmCfg.auto_wake_on_move !== false;
+    if (autoWake && activeMode === "photos") {
+      if ((isMoving && !wasTmMoving) || (isLowBatt && !wasTmLowBatt)) {
+        switchMode("trackmate", { subView: "face" });
+      }
+    }
+
+    wasTmMoving = isMoving;
+    wasTmLowBatt = isLowBatt;
+  } catch {
+    // ignore transient backend hiccup
+  }
+}
+
+function scheduleTrackMatePoll() {
+  clearTimeout(tmPollTimer);
+  const tmCfg = settings.trackmate || {};
+  const onlineMs = Math.max(1000, Math.round((tmCfg.poll_interval_seconds ?? 1.5) * 1000));
+  const offlineMs = activeMode === "trackmate" ? 2500 : 5000;
+  const delay = lastTmStatus?.online ? onlineMs : offlineMs;
+  tmPollTimer = setTimeout(async () => {
+    await pollTrackMate(false);
+    scheduleTrackMatePoll();
+  }, delay);
+}
+
 // Periodic brightness/night-mode + idle return check
 setInterval(() => {
   applyBrightness();
+  if (activeMode === "trackmate") {
+    // Stay on TrackMate while moving; auto-return cleanly to Photo Frame once settled
+    if (lastTmStatus?.online && lastTmStatus?.moving) {
+      lastInteraction = Date.now();
+      return;
+    }
+    const retSec = settings.trackmate?.auto_return_seconds ?? 30;
+    if (retSec > 0 && (Date.now() - lastInteraction) / 1000 >= retSec) {
+      switchMode("photos");
+    }
+    return;
+  }
+
   const idleSec = settings.display?.idle_return_seconds ?? 120;
   if (idleSec > 0 && activeMode !== "photos") {
     if ((Date.now() - lastInteraction) / 1000 >= idleSec) {
       switchMode("photos");
     }
   }
-}, 5000);
+}, 3000);
 
 // Boot
 async function boot() {
@@ -143,6 +212,8 @@ async function boot() {
   }
   applyBrightness();
   switchMode("photos");
+  await pollTrackMate(false);
+  scheduleTrackMatePoll();
 }
 
 boot();

@@ -31,4 +31,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ state }),
     }),
+
+  getTrackMateStatus: (force = false) =>
+    request(`/api/trackmate/status${force ? "?force=true" : ""}`),
+  getTrackMateRooms: () => request("/api/trackmate/rooms"),
+  trackMateGo: (roomId) =>
+    request(`/api/trackmate/go/${encodeURIComponent(roomId)}`, { method: "POST" }),
+  trackMateStop: () => request("/api/trackmate/stop", { method: "POST" }),
+  trackMateLocalize: () => request("/api/trackmate/localize", { method: "POST" }),
+  trackMateExplore: (action) =>
+    request(`/api/trackmate/explore/${encodeURIComponent(action)}`, { method: "POST" }),
+  setTrackMateDemo: (enabled, mood = null) =>
+    request("/api/trackmate/demo", {
+      method: "POST",
+      body: JSON.stringify({ enabled, mood }),
+    }),
 };

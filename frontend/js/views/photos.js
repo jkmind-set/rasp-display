@@ -26,6 +26,10 @@ export function createPhotosView(container, ctx) {
         <span class="photo-overlay-time" id="overlay-time">--:--</span>
         <span class="photo-overlay-meta" id="overlay-meta"></span>
       </div>
+      <button type="button" id="photo-tm-pill" class="photo-tm-pill hidden" aria-label="Open TrackMate">
+        <span class="photo-tm-dot" id="photo-tm-dot"></span>
+        <span id="photo-tm-text">TrackMate</span>
+      </button>
       <div id="photo-hud" class="photo-hud">
         <div class="hud-top">
           <span class="hud-badge" id="hud-info">Loading photos...</span>
@@ -51,6 +55,9 @@ export function createPhotosView(container, ctx) {
   const overlayPill = container.querySelector("#photo-overlay");
   const overlayTime = container.querySelector("#overlay-time");
   const overlayMeta = container.querySelector("#overlay-meta");
+  const tmPill = container.querySelector("#photo-tm-pill");
+  const tmDot = container.querySelector("#photo-tm-dot");
+  const tmText = container.querySelector("#photo-tm-text");
   const hud = container.querySelector("#photo-hud");
   const hudInfo = container.querySelector("#hud-info");
   const hudSync = container.querySelector("#hud-sync");
@@ -67,6 +74,7 @@ export function createPhotosView(container, ctx) {
   let hudTimer = null;
   let hudVisible = false;
   let weatherSummary = "";
+  let tmOnline = false;
 
   function getPhotoCfg() {
     return ctx.getSettings().photos || {};
@@ -102,6 +110,7 @@ export function createPhotosView(container, ctx) {
     hudVisible = visible;
     hud.classList.toggle("visible", visible);
     overlayPill.classList.toggle("hud-open", visible);
+    tmPill.classList.toggle("hidden", !tmOnline || visible);
     ctx.setDockVisible(visible);
     clearTimeout(hudTimer);
     if (visible) {
@@ -295,6 +304,10 @@ export function createPhotosView(container, ctx) {
 
   hudSync.addEventListener("click", handleSync);
   emptySyncBtn.addEventListener("click", handleSync);
+  tmPill.addEventListener("click", (e) => {
+    e.stopPropagation();
+    ctx.switchMode?.("trackmate");
+  });
 
   // Timers
   updateOverlayClock();
@@ -315,6 +328,22 @@ export function createPhotosView(container, ctx) {
     onSettingsChanged() {
       applyPhotoClasses();
       scheduleNext();
+    },
+    onTrackMateStatus(st) {
+      tmOnline = Boolean(st?.online);
+      if (!tmOnline) {
+        tmPill.classList.add("hidden");
+        return;
+      }
+      const knownRoom = st.pose?.known && st.room_label && st.room_label !== "Unknown" ? st.room_label : "TrackMate";
+      const loc = st.moving && st.target_label ? `→ ${st.target_label}` : st.localizing ? "Finding room..." : knownRoom;
+      const batt = st.battery_pct != null ? ` · ${st.battery_pct}%` : "";
+      const nextText = `${loc}${batt}`;
+      if (tmText.textContent !== nextText) {
+        tmText.textContent = nextText;
+      }
+      tmDot.className = `photo-tm-dot ${st.low_battery ? "warn" : st.moving ? "active" : "online"}`;
+      tmPill.classList.toggle("hidden", hudVisible);
     },
     refresh: () => refreshPhotos(false),
   };

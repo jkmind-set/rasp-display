@@ -13,8 +13,10 @@ from backend.routers import dashboard as dashboard_router
 from backend.routers import photos as photos_router
 from backend.routers import settings as settings_router
 from backend.routers import smarthome as smarthome_router
+from backend.routers import trackmate as trackmate_router
 from backend.services.photos import PhotoService
 from backend.services.smarthome import SmartHomeService
+from backend.services.trackmate import TrackMateService
 
 
 def _setup_isolated_store(tmp_path: Path) -> tuple[ConfigStore, Path]:
@@ -36,6 +38,8 @@ def _setup_isolated_store(tmp_path: Path) -> tuple[ConfigStore, Path]:
     dashboard_router.photo_service = photos_router.photo_service
     smarthome_router.config_store = store
     smarthome_router.smarthome_service = SmartHomeService(store)
+    trackmate_router.config_store = store
+    trackmate_router.trackmate_service = TrackMateService(store)
     return store, photo_dir
 
 
@@ -118,3 +122,67 @@ def test_system_endpoint(tmp_path: Path) -> None:
     body = res.json()
     assert body["photo_count"] == 2
     assert "hostname" in body
+
+
+def test_trackmate_demo_flow_and_map(tmp_path: Path) -> None:
+    store, _ = _setup_isolated_store(tmp_path)
+    # Point at empty base_url so real mode immediately reports offline cleanly
+    store.update({"trackmate": {"base_url": "", "demo_mode": False}})
+    client = TestClient(app)
+
+    offline = client.get("/api/trackmate/status")
+    assert offline.status_code == 200
+    assert offline.json()["online"] is False
+    assert offline.json()["mood"] == "offline"
+
+    # Toggle Demo Mode on
+    demo_on = client.post("/api/trackmate/demo", json={"enabled": True})
+    assert demo_on.status_code == 200
+    assert demo_on.json()["demo"] is True
+
+    st = client.get("/api/trackmate/status").json()
+    assert st["online"] is True
+    assert st["demo"] is True
+    assert st["room"] == "study"
+    assert st["mood"] == "idle"
+
+    rooms_res = client.get("/api/trackmate/rooms")
+    assert rooms_res.status_code == 200
+    room_ids = [r["id"] for r in rooms_res.json()["rooms"]]
+    assert {"hallway", "bedroom", "study", "hall", "portico", "kitchen"}.issubset(set(room_ids))
+
+    # Send TrackMate to kitchen
+    go_res = client.post("/api/trackmate/go/kitchen")
+    assert go_res.status_code == 200
+    assert go_res.json()["room"] == "kitchen"
+
+    moving = client.get("/api/trackmate/status").json()
+    assert moving["moving"] is True
+    assert moving["mood"] == "navigating"
+    assert moving["target_room"] == "kitchen"
+
+    # Unknown room -> 404
+    assert client.post("/api/trackmate/go/garage").status_code == 404
+
+    # E-STOP
+    stop_res = client.post("/api/trackmate/stop")
+    assert stop_res.status_code == 200
+    stopped = client.get("/api/trackmate/status").json()
+    assert stopped["moving"] is False
+
+    # Find Me global localization in Demo Mode
+    loc_res = client.post("/api/trackmate/localize")
+    assert loc_res.status_code == 200
+    loc_st = client.get("/api/trackmate/status").json()
+    assert loc_st["moving"] is True
+    assert loc_st["mood"] == "exploring"
+    client.post("/api/trackmate/stop")
+
+    # Map PNG endpoint returns a valid PNG
+    map_res = client.get("/api/trackmate/map.png")
+    assert map_res.status_code == 200
+    assert map_res.headers["content-type"] == "image/png"
+    assert map_res.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # TrackMate JS view asset is served
+    assert client.get("/js/views/trackmate.js").status_code == 200
