@@ -77,6 +77,7 @@ class SmartHomeConfig(BaseModel):
 class TrackMateConfig(BaseModel):
     enabled: bool = True
     base_url: str = "http://192.168.1.230:8090"
+    api_token: str = ""
     poll_interval_seconds: float = Field(default=1.5, ge=0.5, le=10.0)
     auto_wake_on_move: bool = True
     auto_return_seconds: int = Field(default=30, ge=0, le=600)
@@ -122,6 +123,9 @@ class ConfigStore:
         tm_url = os.environ.get("TRACKMATE_URL")
         if tm_url:
             cfg.trackmate.base_url = tm_url
+        tm_token = os.environ.get("TRACKMATE_API_TOKEN")
+        if tm_token:
+            cfg.trackmate.api_token = tm_token
         tm_demo = os.environ.get("TRACKMATE_DEMO")
         if tm_demo is not None:
             cfg.trackmate.demo_mode = tm_demo.strip().lower() in ("1", "true", "yes", "on")

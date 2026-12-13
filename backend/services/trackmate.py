@@ -510,6 +510,10 @@ class TrackMateService:
             return self._cached_map_png
         return self._demo.map_png()
 
+    def _auth_headers(self, token: str) -> dict[str, str]:
+        tok = (token or "").strip()
+        return {"Authorization": f"Bearer {tok}"} if tok else {}
+
     async def go_to_room(self, room_id: str) -> dict[str, Any]:
         if self.is_demo_active():
             return self._demo.go_to_room(room_id)
@@ -520,7 +524,7 @@ class TrackMateService:
             raise ConnectionError("TrackMate URL is not configured")
 
         async with httpx.AsyncClient(timeout=4.0) as client:
-            resp = await client.post(f"{base}/api/go/{room_id}")
+            resp = await client.post(f"{base}/api/go/{room_id}", headers=self._auth_headers(cfg.api_token))
             if resp.status_code == 404:
                 raise KeyError(f"Unknown room '{room_id}'")
             resp.raise_for_status()
@@ -538,7 +542,7 @@ class TrackMateService:
             raise ConnectionError("TrackMate URL is not configured")
 
         async with httpx.AsyncClient(timeout=3.0) as client:
-            resp = await client.post(f"{base}/api/stop")
+            resp = await client.post(f"{base}/api/stop", headers=self._auth_headers(cfg.api_token))
             resp.raise_for_status()
             self._cached_at = 0.0
             return resp.json()
@@ -553,7 +557,7 @@ class TrackMateService:
             raise ConnectionError("TrackMate URL is not configured")
 
         async with httpx.AsyncClient(timeout=4.0) as client:
-            resp = await client.post(f"{base}/api/localize")
+            resp = await client.post(f"{base}/api/localize", headers=self._auth_headers(cfg.api_token))
             resp.raise_for_status()
             self._cached_at = 0.0
             return resp.json()
@@ -570,7 +574,7 @@ class TrackMateService:
             raise ConnectionError("TrackMate URL is not configured")
 
         async with httpx.AsyncClient(timeout=3.0) as client:
-            resp = await client.post(f"{base}/api/explore/{action}")
+            resp = await client.post(f"{base}/api/explore/{action}", headers=self._auth_headers(cfg.api_token))
             resp.raise_for_status()
             self._cached_at = 0.0
             return resp.json()

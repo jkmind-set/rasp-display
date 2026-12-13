@@ -209,3 +209,22 @@ def test_trackmate_cached_rooms_sync_to_demo(tmp_path: Path) -> None:
     assert res["room"] == "balcony"
     assert svc2._demo.map_meta["width"] == 120
     assert svc2._demo.map_png().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_trackmate_token_masking_and_headers(tmp_path: Path) -> None:
+    store, _ = _setup_isolated_store(tmp_path)
+    client = TestClient(app)
+
+    res = client.patch("/api/settings", json={"trackmate": {"api_token": "s3cr3t-token"}})
+    assert res.status_code == 200
+    assert res.json()["trackmate"]["api_token"] == "********"
+    assert store.get().trackmate.api_token == "s3cr3t-token"
+
+    # Patching back the masked placeholder must not overwrite the real token
+    res2 = client.patch("/api/settings", json={"trackmate": {"api_token": "********"}})
+    assert res2.status_code == 200
+    assert store.get().trackmate.api_token == "s3cr3t-token"
+
+    svc = TrackMateService(store, cache_path=tmp_path / "tm.json")
+    assert svc._auth_headers("s3cr3t-token") == {"Authorization": "Bearer s3cr3t-token"}
+    assert svc._auth_headers("") == {}

@@ -93,6 +93,7 @@
   "trackmate": {
     "enabled": true,
     "base_url": "http://192.168.1.230:8090",
+    "api_token": "",
     "poll_interval_seconds": 1.5,
     "auto_wake_on_move": true,
     "auto_return_seconds": 30,
