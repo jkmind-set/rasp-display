@@ -37,6 +37,17 @@ function buildFaceSvg(mood, lookDir, blinking) {
     `;
   }
 
+  if (mood === "charging") {
+    return `
+      <g stroke="#34d399" stroke-width="11" stroke-linecap="round" fill="none">
+        <path d="M 74 82 Q 110 56 146 82"/>
+        <path d="M 210 82 Q 246 56 282 82"/>
+      </g>
+      <path d="M 164 114 Q 178 124 192 114" stroke="#34d399" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.8"/>
+      <polygon points="318,22 298,64 316,64 306,104 336,54 316,54" fill="#fbbf24"/>
+    `;
+  }
+
   if (mood === "sleepy") {
     return `
       <g fill="#f59e0b">
@@ -164,10 +175,10 @@ export function createTrackMateView(container, ctx) {
 
           <div class="tm-demo-bar" id="tm-demo-bar" style="display:none;">
             <span class="tm-demo-bar-label">Demo:</span>
+            <button type="button" class="tm-demo-mini" data-demo-action="charging">Charge</button>
             <button type="button" class="tm-demo-mini" data-demo-action="reroute">Reroute</button>
-            <button type="button" class="tm-demo-mini" data-demo-action="explore">Explore</button>
             <button type="button" class="tm-demo-mini" data-demo-action="sleepy">Low Batt</button>
-            <button type="button" class="tm-demo-mini" data-demo-action="exit">Exit Demo</button>
+            <button type="button" class="tm-demo-mini" data-demo-action="exit">Exit</button>
           </div>
         </div>
       </section>
@@ -317,8 +328,9 @@ export function createTrackMateView(container, ctx) {
 
     if (online && st.battery_pct !== null && st.battery_pct !== undefined) {
       const vPart = st.battery_v ? ` · ${st.battery_v.toFixed(1)}V` : "";
-      faceBatt.textContent = `${st.battery_pct}%${vPart}`;
-      faceBatt.classList.toggle("low", Boolean(st.low_battery));
+      const chPrefix = st.charging ? "⚡ " : "";
+      faceBatt.textContent = `${chPrefix}${st.battery_pct}%${vPart}`;
+      faceBatt.classList.toggle("low", Boolean(st.low_battery) && !st.charging);
       faceBatt.style.display = "inline-flex";
     } else {
       faceBatt.style.display = "none";
@@ -517,6 +529,9 @@ export function createTrackMateView(container, ctx) {
       const act = btn.dataset.demoAction;
       if (act === "exit") {
         await handleToggleDemo(false);
+        setSubView("face");
+      } else if (act === "charging") {
+        await handleToggleDemo(true, "charging");
         setSubView("face");
       } else if (act === "reroute") {
         await handleToggleDemo(true, "recovering");

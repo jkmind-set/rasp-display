@@ -337,12 +337,17 @@ export function createPhotosView(container, ctx) {
       }
       const knownRoom = st.pose?.known && st.room_label && st.room_label !== "Unknown" ? st.room_label : "TrackMate";
       const loc = st.moving && st.target_label ? `→ ${st.target_label}` : st.localizing ? "Finding room..." : knownRoom;
-      const batt = st.battery_pct != null ? ` · ${st.battery_pct}%` : "";
-      const nextText = `${loc}${batt}`;
+      let nextText;
+      if (st.charging && !st.moving) {
+        nextText = st.battery_pct != null ? (st.battery_pct >= 98 ? "⚡ Full" : `⚡ ${st.battery_pct}%`) : "⚡ Charging";
+      } else {
+        const batt = st.battery_pct != null ? ` · ${st.battery_pct}%` : "";
+        nextText = `${loc}${batt}`;
+      }
       if (tmText.textContent !== nextText) {
         tmText.textContent = nextText;
       }
-      tmDot.className = `photo-tm-dot ${st.low_battery ? "warn" : st.moving ? "active" : "online"}`;
+      tmDot.className = `photo-tm-dot ${st.low_battery && !st.charging ? "warn" : st.moving ? "active" : "online"}`;
       tmPill.classList.toggle("hidden", hudVisible);
     },
     refresh: () => refreshPhotos(false),

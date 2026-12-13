@@ -222,6 +222,10 @@ class _DemoSimulator:
             self.battery_mv = 7110  # ~14%
             self.nav_state = "idle"
             self.exploring = False
+        elif mood == "charging":
+            self.battery_mv = 8100  # ~80%
+            self.nav_state = "idle"
+            self.exploring = False
         elif mood == "recovering":
             self.nav_state = "navigating"
             self.target_room = self.target_room or "kitchen"
@@ -280,6 +284,9 @@ class _DemoSimulator:
         elif self.nav_state == "stopped":
             mood = "idle"
             status_text = "Stopped"
+        elif self.forced_mood == "charging":
+            mood = "charging"
+            status_text = f"Charging · {pct}% ({self.battery_mv / 1000.0:.2f} V)"
         elif low_battery:
             mood = "sleepy"
             status_text = f"Charge me · {self.battery_mv / 1000.0:.2f} V"
@@ -293,6 +300,7 @@ class _DemoSimulator:
             "battery_mv": self.battery_mv,
             "battery_v": round(self.battery_mv / 1000.0, 2),
             "battery_pct": pct,
+            "charging": self.forced_mood == "charging" and not moving,
             "low_battery": low_battery,
             "room": room_id,
             "room_label": room_label,
@@ -403,6 +411,7 @@ class TrackMateService:
             "battery_mv": None,
             "battery_v": None,
             "battery_pct": None,
+            "charging": False,
             "low_battery": False,
             "room": None,
             "room_label": "Offline",
